@@ -1,0 +1,56 @@
+# Aurora Courier
+
+A small mail plane, three sorties, and one runway called Skyhaven.
+**Aurora Courier** is a complete flight game in static browser files:
+chase or cockpit view over a sunset fjord, a red-rock canyon and a
+rainy crosswind coast, threading glowing aurora rings and then landing
+the mail home before the fuel or the hull runs out.
+
+- **Three missions, three different goals.** *Aurora Ring Run* threads
+  8 rings over the fjord under the northern lights; *Canyon Courier*
+  carries the mail low through 9 canyon gates where scraping rock
+  costs hull; *Storm Landing* crosses rain and an 11-knot crosswind
+  to Skyhaven where only a slow, centred, gear-down, wings-level touchdown
+  counts. Gold rings pay 300 against 180, dead-centre passes pay more.
+- **Flying that rewards discipline.** Throttle sets speed, diving adds
+  it, flaps and gear drag it away; controls go soft near the stall
+  (42 kt), banked turns bleed height, full throttle drinks fuel, and
+  an empty tank means gliding to the meadow. Damage, fuel, par time
+  and landing quality all feed the score and the S–D grade.
+- **Landings and crashes read as what happened.** Gear up, off the
+  edge, too fast, or slammed in each get their own verdict; a greased
+  centreline touchdown earns Skyhaven's applause and the best bonus.
+- **Instruments that look flown.** Heading tape, altitude and speed
+  tapes, throttle/fuel/hull bars, gear/flap/wind lamps, a stall
+  warning, and in cockpit view (C) lit gauges — artificial horizon,
+  knots, altitude, heading — a moving yoke and a throttle quadrant.
+- **Look and sound.** Layered fjord ridges, aurora
+  ribbons, a perspective river and fields, pines, lit houses, a
+  control tower, windsock, sequenced runway edge lights, birds and a
+  striped balloon; the courier plane banks, pitches, blinks its nav
+  lights, trails exhaust and casts a height-cue shadow. Engine hum
+  follows the throttle; rings chime. All synthesized, zero network
+  requests, no external assets.
+
+Controls: arrows / A D steer, W S throttle, Space brake, F flaps,
+G gear, C cockpit/chase, P pause, M mute, or hold the mouse to steer.
+Best score persists locally.
+
+Play locally: `node serve.ts` then open http://localhost:8080
+(or just open `game/index.html`).
+Hand in: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts`
+Self-test: `node tools/selftest.mjs` (rules, every landing failure
+mode, and an autopilot that flies all three missions ring to ring
+and lands with the real physics).
+
+Source layout: `game/src/logic.js` (pure rules shared by browser and
+self-test: missions, courses, flight physics, ring scoring, fuel and
+damage, terrain, landing judgement), `game/src/main.js` (chase and
+cockpit rendering, terrain and sky, HUD instruments, sound, input,
+screenshot staging), `game/style.css`, `game/index.html`.
+
+[![make.fun · best-flight-game-20261219-1200](https://make.fun/badge/best-flight-game-20261219-1200.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
+[![rank](https://make.fun/badge/best-flight-game-20261219-1200/q295273425/aurora-courier/rank.svg)](https://make.fun/bounty/best-flight-game-20261219-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
+[![reward](https://make.fun/badge/best-flight-game-20261219-1200/q295273425/aurora-courier/reward.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
+
+Built for the [make.fun flight game bounty](https://make.fun/bounty/best-flight-game-20261219-1200).
