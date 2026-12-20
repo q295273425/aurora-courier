@@ -26,6 +26,19 @@ mkdirSync(destination, { recursive: true });
 stage('game');
 stage('screenshots');
 
+// Morning-iteration guard: the hand-in must carry exactly the four
+// gameplay screenshots (fjord ring chase, canyon gate, storm rollout,
+// cockpit). Fail loudly here rather than staging a stale title shot.
+const expectedShots = ['1-flight.jpg', '2-canyon.jpg', '3-landing.jpg', '4-cockpit.jpg'];
+for (const shotName of expectedShots) {
+  const shotPath = join(destination, 'screenshots', shotName);
+  if (!existsSync(shotPath)) {
+    console.error(`missing screenshot ${shotName}; run the screenshot staging first`);
+    process.exitCode = 1;
+  }
+}
+if (process.exitCode) process.exit();
+
 const caps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
