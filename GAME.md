@@ -35,6 +35,14 @@ visible yoke, engine hum silent on pause/title, fuel burn up a notch.
 Screenshots: fjord ring chase, canyon gate chase, storm rollout,
 cockpit — all four gameplay, all with altitude/speed/heading HUD.
 
+## Iteration (final round)
+Ring streak bonus with HUD readout, next-gate halo and sparkles,
+vertical-speed readout on the ALT tape, touchdown-zone bars and
+distance-remaining boards, glowing runway edge lights, snow-lit
+summits, strata contour lines, wingtip contrails, landing-light pool,
+cockpit annunciator lamps and a lower yoke that keeps gauge numerals
+readable. Self-test now 53 checks including streak growth and break.
+
 ## Presentation
 Chase view shows the built aircraft (roundels, mail sacks, canopy,
 nav lights, gear legs, exhaust, ground shadow); cockpit view shows

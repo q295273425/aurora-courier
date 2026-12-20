@@ -26,7 +26,7 @@ mkdirSync(destination, { recursive: true });
 stage('game');
 stage('screenshots');
 
-// Morning-iteration guard: the hand-in must carry exactly the four
+// Final-iteration guard: the hand-in must carry exactly the four
 // gameplay screenshots (fjord ring chase, canyon gate, storm rollout,
 // cockpit). Fail loudly here rather than staging a stale title shot.
 const expectedShots = ['1-flight.jpg', '2-canyon.jpg', '3-landing.jpg', '4-cockpit.jpg'];

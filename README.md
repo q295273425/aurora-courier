@@ -34,11 +34,19 @@ the mail home before the fuel or the hull runs out.
   damages the hull — the rock you see is the rock that bites. A beacon
   pillar marks the next ring, and a course-progress strip tracks every
   gate to the Skyhaven flag.
-- **Look and sound.** Layered fjord ridges, aurora
+- **Clean runs pay.** Consecutive rings build a streak bonus (up to
+  +150 a gate) shown in the HUD; one miss breaks the chain. The next
+  gate wears a rotating dashed halo with sparkles, the ALT tape shows
+  live vertical speed, and the runway carries touchdown-zone bars and
+  distance-remaining boards for the rollout.
+- **Look and sound.** Layered fjord ridges with snow-lit summits, aurora
   ribbons, a perspective river and fields, pines, lit houses, a
   control tower, windsock, sequenced runway edge lights, birds and a
   striped balloon; the courier plane banks, pitches, blinks its nav
-  lights, trails exhaust and casts a height-cue shadow. Engine hum
+  lights, gear legs, exhaust, wingtip contrails, a fluttering scarf,
+  landing-light pool and a height-cue shadow; the cockpit adds
+  GEAR/FLAP/STALL/FUEL annunciator lamps over glass-lit gauges.
+  Engine hum
   follows the throttle; rings chime. All synthesized, zero network
   requests, no external assets.
 

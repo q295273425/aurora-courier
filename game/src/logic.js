@@ -65,7 +65,7 @@ export function newFlight(mission) {
     speed: 104, throttle: 0.62,        // knots, 0..1
     vy: 0,                             // m/s climb
     fuel: mission.fuel, hull: 100,
-    score: 0, ringsHit: 0, ringsMissed: 0, nextRing: 0,
+    score: 0, ringsHit: 0, ringsMissed: 0, nextRing: 0, streak: 0,
     gear: false, flaps: false, time: 0,
     state: 'flying',                   // flying | rollout | landed | crashed | ditched
     rolloutT: 0, landingReason: '',
@@ -149,13 +149,18 @@ export function stepFlight(f, mission, course, input, dt) {
     const dist = Math.hypot(f.x - ring.x, f.y - ring.y);
     if (dist <= WORLD.ringRadius) {
       ring.passed = true; f.ringsHit++;
+      // A clean run pays: each consecutive ring adds a streak bonus,
+      // so one miss costs the chain as well as the gate.
+      f.streak = (f.streak || 0) + 1;
       const centreBonus = Math.round((1 - dist / WORLD.ringRadius) * 120);
-      const gained = (ring.gold ? 300 : 180) + centreBonus;
+      const streakBonus = Math.min(f.streak - 1, 6) * 25;
+      const gained = (ring.gold ? 300 : 180) + centreBonus + streakBonus;
       f.score += gained;
       f.message = (ring.gold ? 'GOLD RING +' : 'RING +') + gained +
-        (dist < 7 ? ' · DEAD CENTRE' : '');
+        (dist < 7 ? ' · DEAD CENTRE' : '') +
+        (f.streak >= 3 ? ' · STREAK ×' + f.streak : '');
     } else {
-      ring.missed = true; f.ringsMissed++;
+      ring.missed = true; f.ringsMissed++; f.streak = 0;
       f.message = 'RING MISSED — the next one still counts';
     }
     f.messageUntil = f.time + 2.2;

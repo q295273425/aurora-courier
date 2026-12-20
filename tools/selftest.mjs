@@ -132,5 +132,23 @@ for (const [i, m] of MISSIONS.entries()) {
   check('rollout overrun ditched, bonus lost', f.state === 'ditched', f.state);
 }
 
+// Ring streaks: consecutive gates pay a growing bonus, a miss breaks it.
+{
+  const m = MISSIONS[0], c = buildCourse(m), f = newFlight(m);
+  const gains = [];
+  for (let i = 0; i < 3; i++) {
+    const ring = c.rings[f.nextRing], before = f.score;
+    Object.assign(f, { x: ring.x, y: ring.y, z: ring.z - 4, heading: 0, speed: 120, vy: 0 });
+    for (let k = 0; k < 10 && f.nextRing === i; k++) stepFlight(f, m, c, {}, 1 / 60);
+    gains.push(f.score - before);
+  }
+  check('streak counts consecutive rings', f.streak === 3, String(f.streak));
+  check('streak bonus grows the payout', gains[2] > gains[0], gains.join(','));
+  const ring = c.rings[f.nextRing];
+  Object.assign(f, { x: ring.x + 200, y: ring.y, z: ring.z - 4, heading: 0, speed: 120 });
+  for (let k = 0; k < 10 && f.nextRing === 3; k++) stepFlight(f, m, c, {}, 1 / 60);
+  check('a miss breaks the streak', f.streak === 0, String(f.streak));
+}
+
 console.log('selftest:', passed, 'passed,', failed, 'failed');
 process.exit(failed ? 1 : 0);
