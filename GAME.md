@@ -25,6 +25,16 @@ hull left + beating par. Grade S to D.
 3. Storm Landing — 6 rings in rain, 11 kt crosswind, windsock tells
    the truth, least fuel.
 
+## Iteration (morning round)
+Camera and scenery now turn with heading and the horizon rolls in a
+bank; canyon walls / fjord shoulders are drawn from terrainHeight in
+strata bands; touchdown enters a braking rollout before the end panel;
+next-ring beacon, PAPI glidepath lights, course-progress strip, touch
+buttons for throttle/gear/flaps/camera, slimmer cockpit pillars with a
+visible yoke, engine hum silent on pause/title, fuel burn up a notch.
+Screenshots: fjord ring chase, canyon gate chase, storm rollout,
+cockpit — all four gameplay, all with altitude/speed/heading HUD.
+
 ## Presentation
 Chase view shows the built aircraft (roundels, mail sacks, canopy,
 nav lights, gear legs, exhaust, ground shadow); cockpit view shows

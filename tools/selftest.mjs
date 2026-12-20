@@ -61,7 +61,7 @@ check('grades ordered', gradeFor(99999, MISSIONS[0]).startsWith('S') &&
 function autopilot(mission, seed) {
   const course = buildCourse(mission, seed);
   const f = newFlight(mission);
-  for (let step = 0; step < 60 * 300 && f.state === 'flying'; step++) {
+  for (let step = 0; step < 60 * 300 && (f.state === 'flying' || f.state === 'rollout'); step++) {
     const dt = 1 / 60;
     const ring = course.rings[f.nextRing];
     const target = ring ? { x: ring.x, y: ring.y, z: ring.z }
@@ -94,6 +94,42 @@ for (const [i, m] of MISSIONS.entries()) {
   check(m.id + ' autopilot threads most rings', f.ringsHit >= m.rings - 2,
     f.ringsHit + '/' + m.rings);
   check(m.id + ' autopilot keeps fuel and hull', f.fuel > 0 && f.hull > 40);
+}
+
+// Rollout: touchdown rolls down the runway and only then counts landed.
+{
+  const m = MISSIONS[0], c = buildCourse(m), f = newFlight(m);
+  Object.assign(f, { x: 1, y: 3, z: c.runwayZ + 60, speed: 72, vy: -2.4,
+    gear: true, flaps: true, throttle: 0.2, heading: 0, roll: 0 });
+  let sawRollout = false, maxZ = f.z;
+  for (let i = 0; i < 60 * 12 && f.state !== 'landed' && f.state !== 'crashed'; i++) {
+    stepFlight(f, m, c, { brake: i > 90 }, 1 / 60);
+    if (f.state === 'rollout') sawRollout = true;
+    maxZ = Math.max(maxZ, f.z);
+  }
+  check('touchdown enters rollout', sawRollout);
+  check('rollout travels down runway', maxZ > c.runwayZ + 100, String(Math.round(maxZ - c.runwayZ)));
+  check('rollout ends landed, slow', f.state === 'landed' && f.speed < 8, f.state + ' ' + f.speed);
+  check('rollout keeps verdict', /Skyhaven/.test(f.message), f.message);
+}
+// Canyon walls rise monotonically away from the centreline (drawn = damaging).
+{
+  const m = MISSIONS[1];
+  const hs = [95, 140, 195, 265, 360].map((x) => terrainHeight(x, 2400, m));
+  check('canyon wall monotonic', hs.every((h, i) => i === 0 || h >= hs[i - 1]), hs.join(','));
+  check('canyon floor clear', terrainHeight(60, 2400, m) === 0);
+  check('fjord shoulder lower than canyon', terrainHeight(300, 2400, MISSIONS[0]) <
+    terrainHeight(300, 2400, m));
+}
+
+// Rolling off the far end costs the landing bonus.
+{
+  const m = MISSIONS[0], c = buildCourse(m), f = newFlight(m);
+  Object.assign(f, { x: 0, y: 3, z: c.runwayZ + c.runwayLength - 30, speed: 94,
+    vy: -2, gear: true, flaps: false, throttle: 0.3, heading: 0, roll: 0 });
+  for (let i = 0; i < 60 * 12 && !['landed', 'ditched', 'crashed'].includes(f.state); i++)
+    stepFlight(f, m, c, {}, 1 / 60);
+  check('rollout overrun ditched, bonus lost', f.state === 'ditched', f.state);
 }
 
 console.log('selftest:', passed, 'passed,', failed, 'failed');

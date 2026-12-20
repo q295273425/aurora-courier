@@ -19,11 +19,21 @@ the mail home before the fuel or the hull runs out.
   and landing quality all feed the score and the S–D grade.
 - **Landings and crashes read as what happened.** Gear up, off the
   edge, too fast, or slammed in each get their own verdict; a greased
-  centreline touchdown earns Skyhaven's applause and the best bonus.
+  centreline touchdown earns Skyhaven's applause and the best bonus —
+  and touchdown is not the end: the courier rolls out down the runway,
+  brakes biting, before the delivery panel comes up. PAPI lights beside
+  the threshold show the glidepath honestly.
 - **Instruments that look flown.** Heading tape, altitude and speed
   tapes, throttle/fuel/hull bars, gear/flap/wind lamps, a stall
   warning, and in cockpit view (C) lit gauges — artificial horizon,
   knots, altitude, heading — a moving yoke and a throttle quadrant.
+- **The world turns with the nose.** The camera looks where the
+  heading points and the horizon rolls in a bank, so turns swing rings,
+  ridges and the runway across the windscreen. Canyon walls and fjord
+  shoulders are drawn in strata bands from the same terrain height that
+  damages the hull — the rock you see is the rock that bites. A beacon
+  pillar marks the next ring, and a course-progress strip tracks every
+  gate to the Skyhaven flag.
 - **Look and sound.** Layered fjord ridges, aurora
   ribbons, a perspective river and fields, pines, lit houses, a
   control tower, windsock, sequenced runway edge lights, birds and a
@@ -33,7 +43,9 @@ the mail home before the fuel or the hull runs out.
   requests, no external assets.
 
 Controls: arrows / A D steer, W S throttle, Space brake, F flaps,
-G gear, C cockpit/chase, P pause, M mute, or hold the mouse to steer.
+G gear, C cockpit/chase, P pause, M mute, hold the mouse to steer, or
+use the on-screen touch buttons (hold THR +/−, tap GEAR / FLAPS / CAM).
+The engine hum follows the throttle and stops on pause and title.
 Best score persists locally.
 
 Play locally: `node serve.ts` then open http://localhost:8080

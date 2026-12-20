@@ -2,7 +2,7 @@
 // The rules live in logic.js; this file only shows them and feeds keys in.
 import {
   MISSIONS, WORLD, buildCourse, newFlight, stepFlight,
-  clamp, gradeFor, headingLabel,
+  clamp, gradeFor, headingLabel, terrainHeight,
 } from './logic.js';
 
 const canvas = document.getElementById('sky');
@@ -23,6 +23,9 @@ let camera = 'chase';            // chase | cockpit
 let paused = false, muted = false;
 let keys = {};
 let mouseSteer = null;
+let touchThrottle = 0;   // -1/0/+1 while a touch throttle button is held
+let touchBrake = false;
+let steerPointerId = null, buttonPointerId = null;
 let best = Number(localStorage.getItem('aurora-courier-best') || 0);
 let lastTime = performance.now();
 let exhaust = [];
@@ -39,21 +42,35 @@ function startMission(index) {
 
 function stageShot(name) {
   if (name === 'title') { stageWorld(0, 2, 0); screen = 'title'; return; }
+  if (name === 'canyon') {
+    missionIndex = 1; mission = MISSIONS[1];
+    course = buildCourse(mission, 20);
+    flight = newFlight(mission);
+    const ring = course.rings[5];
+    Object.assign(flight, {
+      x: ring.x - 52, y: ring.y + 7, z: ring.z - 238, speed: 121,
+      throttle: 0.68, pitch: 2, roll: 17, heading: 12, fuel: 57, hull: 96,
+      score: 1180, ringsHit: 5, ringsMissed: 0, nextRing: 5, time: 64,
+      message: 'CANYON GATE AHEAD · ROCK BOTH SIDES', messageUntil: 999,
+    });
+    course.rings.forEach((r, i) => { r.passed = i < 5; });
+    screen = 'flying'; return;
+  }
   if (name === 'landing') {
     missionIndex = 2; mission = MISSIONS[2];
     course = buildCourse(mission, 33);
     flight = newFlight(mission);
     Object.assign(flight, {
-      x: 3, y: 13, z: course.runwayZ - 112, speed: 74, throttle: 0.34,
-      pitch: -4, roll: -5, heading: 358, gear: true, flaps: true,
-      fuel: 41, hull: 92, score: 1490, ringsHit: 5, ringsMissed: 1, nextRing: 6, time: 83,
-      message: 'GEAR DOWN · FLAPS SET · RUNWAY AHEAD', messageUntil: 999,
+      x: 2, y: 0, z: course.runwayZ + 86, speed: 41, throttle: 0.04,
+      pitch: 0, roll: -2, heading: 1, gear: true, flaps: true, state: 'rollout',
+      fuel: 41, hull: 92, score: 2280, ringsHit: 5, ringsMissed: 1, nextRing: 6, time: 91,
+      message: 'TOUCHDOWN — ROLLING OUT · BRAKE!', messageUntil: 999,
     });
     course.rings.forEach((r, i) => { r.passed = i < 5; r.missed = i === 5; });
     screen = 'flying'; return;
   }
   if (name === 'cockpit') {
-    stageWorld(0, 5, 4); camera = 'cockpit'; return;
+    stageWorld(0, 5, 4); camera = 'cockpit'; flight.score = 1740; return;
   }
   stageWorld(0, 2, 0); // cover: chase view, gold ring dead ahead
 }
@@ -65,7 +82,8 @@ function stageWorld(index, ringIndex, hit) {
   const ring = course.rings[ringIndex];
   Object.assign(flight, {
     x: ring.x - 9, y: ring.y - 4, z: ring.z - 195, speed: 124,
-    throttle: 0.72, pitch: 5, roll: -13, heading: 14, fuel: 76, hull: 100,
+    throttle: 0.72, pitch: 5, roll: -13,
+    heading: Math.atan2(9, 195) * 180 / Math.PI, fuel: 76, hull: 100,
     score: 860, ringsHit: ringIndex, nextRing: ringIndex, time: 38,
     message: 'GOLD RING AHEAD · LINE UP THE NOSE', messageUntil: 999,
   });
@@ -133,14 +151,35 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (screen === 'ended') { startMission(missionIndex); return; }
+  for (const b of TOUCH_BUTTONS) {
+    if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) {
+      buttonPointerId = e.pointerId;
+      if (b.id === 'thrUp') touchThrottle = 1;
+      else if (b.id === 'thrDown') touchThrottle = -1;
+      else if (b.id === 'brake') touchBrake = true;
+      else if (b.id === 'gear') { flight.gear = !flight.gear; chime(flight.gear ? 520 : 330, 0.12); }
+      else if (b.id === 'flaps') { flight.flaps = !flight.flaps; chime(flight.flaps ? 440 : 300, 0.12); }
+      else if (b.id === 'cam') camera = camera === 'chase' ? 'cockpit' : 'chase';
+      else if (b.id === 'pause') paused = !paused;
+      return;
+    }
+  }
+  steerPointerId = e.pointerId;
   mouseSteer = { x, y };
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!mouseSteer) return;
+  if (!mouseSteer || e.pointerId !== steerPointerId) return;
   const r = canvas.getBoundingClientRect();
   mouseSteer = { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
 });
-addEventListener('pointerup', () => { mouseSteer = null; });
+function releasePointer(e) {
+  if (e.pointerId === steerPointerId) { mouseSteer = null; steerPointerId = null; }
+  if (e.pointerId === buttonPointerId) {
+    touchThrottle = 0; touchBrake = false; buttonPointerId = null;
+  }
+}
+addEventListener('pointerup', releasePointer);
+addEventListener('pointercancel', releasePointer);
 
 function readInput() {
   const input = { pitch: 0, roll: 0, throttleDelta: 0, brake: false };
@@ -151,6 +190,8 @@ function readInput() {
   if (keys['w'] || keys['shift']) input.throttleDelta += 1;
   if (keys['s'] || keys['control']) input.throttleDelta -= 1;
   if (keys[' ']) input.brake = true;
+  if (touchThrottle) input.throttleDelta += touchThrottle;
+  if (touchBrake) input.brake = true;
   if (mouseSteer) {
     input.roll = clamp((mouseSteer.x - W / 2) / 260, -1, 1);
     input.pitch = clamp((H / 2 - mouseSteer.y) / 220, -1, 1);
@@ -161,11 +202,20 @@ function readInput() {
 // ---------- projection ----------
 const FOCAL = 640;
 function horizonY() { return 318 + flight.pitch * 3.4 + clamp((flight.y - 130) * 0.12, -22, 26); }
+function headingSigned() {
+  return (flight.heading > 180 ? flight.heading - 360 : flight.heading);
+}
+// The camera looks where the nose points: world points are rotated into
+// heading space, so banking into a turn swings rings, runway and ridges
+// across the windscreen instead of sliding them sideways.
 function project(x, y, z) {
-  const dz = z - flight.z;
-  if (dz < 6) return null;
-  const s = FOCAL / dz;
-  return { x: W / 2 + (x - flight.x) * s, y: horizonY() - (y - flight.y) * s, s, dz };
+  const dx = x - flight.x, dz = z - flight.z;
+  const h = headingSigned() * Math.PI / 180;
+  const camZ = dx * Math.sin(h) + dz * Math.cos(h);
+  if (camZ < 6) return null;
+  const camX = dx * Math.cos(h) - dz * Math.sin(h);
+  const s = FOCAL / camZ;
+  return { x: W / 2 + camX * s, y: horizonY() - (y - flight.y) * s, s, dz: camZ };
 }
 function poly(points, fill) {
   ctx.beginPath();
@@ -179,8 +229,9 @@ function drawSky(t) {
   const storm = mission.storm;
   const g = ctx.createLinearGradient(0, 0, 0, H);
   if (storm) { g.addColorStop(0, '#26343f'); g.addColorStop(0.45, '#4d6470'); g.addColorStop(0.62, '#7d8b84'); }
+  else if (mission.canyon) { g.addColorStop(0, '#2c2a55'); g.addColorStop(0.36, '#7c4a63'); g.addColorStop(0.56, '#e07a45'); g.addColorStop(0.68, '#f7bd72'); }
   else { g.addColorStop(0, '#17264f'); g.addColorStop(0.34, '#3a5a8c'); g.addColorStop(0.55, '#e08a52'); g.addColorStop(0.66, '#f4c177'); }
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = g; ctx.fillRect(-140, -140, W + 280, H + 280);
   // stars up high, aurora ribbons on the clear missions
   ctx.fillStyle = 'rgba(255,255,255,.75)';
   for (let i = 0; i < 70; i++) {
@@ -200,7 +251,7 @@ function drawSky(t) {
     }
   }
   // low sun (or a pale storm disc) and layered fjord ridges
-  const sunX = W * 0.74 - flight.x * 0.25, sunY = horizonY() - 118;
+  const sunX = W * 0.74 - flight.x * 0.25 - headingSigned() * 7.5, sunY = horizonY() - 118;
   const sun = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 130);
   sun.addColorStop(0, storm ? 'rgba(220,228,220,.8)' : 'rgba(255,236,180,.95)');
   sun.addColorStop(0.25, storm ? 'rgba(190,200,195,.25)' : 'rgba(255,170,90,.5)');
@@ -215,7 +266,7 @@ function ridgeLayer(parallax, height, colour, seed) {
   const base = horizonY() + 8;
   ctx.beginPath(); ctx.moveTo(-20, base);
   for (let x = -20; x <= W + 20; x += 26) {
-    const n = hash(seed + Math.floor((x + flight.x * parallax * 8 + flight.z * parallax * 0.05) / 90));
+    const n = hash(seed + Math.floor((x + flight.x * parallax * 8 + flight.z * parallax * 0.05 + headingSigned() * parallax * 46) / 90));
     const peak = height * (0.45 + n * 0.75) * (0.7 + 0.3 * Math.sin(x * 0.01 + seed));
     ctx.lineTo(x, base - peak);
   }
@@ -229,7 +280,7 @@ function drawGround() {
   if (mission.storm) { g.addColorStop(0, '#4c6658'); g.addColorStop(1, '#24382c'); }
   else if (mission.canyon) { g.addColorStop(0, '#9a6a44'); g.addColorStop(1, '#4c3423'); }
   else { g.addColorStop(0, '#3f7d74'); g.addColorStop(0.35, '#2e6b5e'); g.addColorStop(1, '#173d33'); }
-  ctx.fillStyle = g; ctx.fillRect(0, hy, W, H - hy);
+  ctx.fillStyle = g; ctx.fillRect(-140, hy, W + 280, H - hy + 140);
   // perspective field / water strips marching toward the pilot
   for (let i = 26; i >= 0; i--) {
     const dz = 42 * Math.pow(1.24, i);
@@ -251,10 +302,10 @@ function drawGround() {
     // the river / canyon floor line down the middle
     const riverCx = 78 + Math.sin(z * 0.0016) * 46;
     const riverCxF = 78 + Math.sin((z + 160) * 0.0016) * 46;
-    const riverL = project(riverCx - 13, 0, z), riverR = project(riverCx + 13, 0, z);
-    const riverLF = project(riverCxF - 13, 0, z + 160), riverRF = project(riverCxF + 13, 0, z + 160);
+    const riverL = project(riverCx - 8, 0, z), riverR = project(riverCx + 8, 0, z);
+    const riverLF = project(riverCxF - 8, 0, z + 160), riverRF = project(riverCxF + 8, 0, z + 160);
     poly([riverL, riverR, riverRF, riverLF],
-      mission.canyon ? 'rgba(70,130,150,.7)' : 'rgba(84,168,205,.5)');
+      mission.canyon ? 'rgba(70,130,150,.42)' : 'rgba(84,168,205,.5)');
     void near; void far;
   }
   ctx.strokeStyle = 'rgba(230,245,220,.16)'; ctx.lineWidth = 2;
@@ -262,7 +313,6 @@ function drawGround() {
     const a = project(fx, 0, flight.z + 60), b = project(fx, 0, flight.z + 2600);
     if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
   }
-  drawTreesAndHouses();
 }
 
 function drawTreesAndHouses() {
@@ -314,15 +364,60 @@ function drawHouse(x, y, s, lit = false) {
   ctx.fillRect(x + s * 0.14, y - s * 0.44, s * 0.2, s * 0.2);
 }
 
+
+// Canyon walls / fjord shoulders drawn from the same terrainHeight()
+// that damages the hull, in stepped strata bands, so the rock the pilot
+// sees is exactly the rock that bites. Far segments first.
+function drawTerrainWalls() {
+  const inner = mission.canyon ? 95 : 175;
+  const bands = mission.canyon ? [inner, 116, 158, 215, 295, 400, 520]
+    : [inner, 235, 315, 420, 540];
+  const strata = mission.canyon
+    ? ['#c08552', '#8a5636', '#b57643', '#75482c', '#9c653c', '#654026']
+    : ['#477a5c', '#2f5c48', '#3c6b52', '#274e42'];
+  const steps = [46, 74, 112, 164, 238, 344, 496, 716, 1030, 1480, 2120, 3000];
+  for (let i = steps.length - 1; i > 0; i--) {
+    const zNear = flight.z + steps[i - 1], zFar = flight.z + steps[i];
+    for (const side of [-1, 1]) {
+      for (let b = 0; b < bands.length - 1; b++) {
+        const xa = side * bands[b], xb = side * bands[b + 1];
+        const seg = Math.floor(zNear / 220);
+        const shade = strata[(b + (side > 0 ? 1 : 0)) % strata.length];
+        const p1 = project(xa, terrainHeight(xa, zNear, mission), zNear);
+        const p2 = project(xb, terrainHeight(xb, zNear, mission), zNear);
+        const p3 = project(xb, terrainHeight(xb, zFar, mission), zFar);
+        const p4 = project(xa, terrainHeight(xa, zFar, mission), zFar);
+        if (!p1 || !p2 || !p3 || !p4) continue;
+        poly([p1, p2, p3, p4], shade);
+        // sunlit rim on the top edge of the outermost band
+        if (b === bands.length - 2) {
+          ctx.strokeStyle = mission.canyon ? 'rgba(255,196,130,.55)' : 'rgba(190,235,200,.4)';
+          ctx.lineWidth = clamp(p1.s * 2.2, 1, 5);
+          ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.stroke();
+        }
+      }
+      // scrub / pines clinging to the shoulder line
+      const seg = Math.floor(zNear / 220);
+      const pineZ = seg * 220 + 40 + hash(seg * 11 + side) * 150;
+      if (hash(seg * 3 + side) > 0.35 && pineZ > flight.z + 30 && pineZ < zFar + 220) {
+        const sx = side * (inner + 26 + hash(seg * 7 + side) * 70);
+        const p = project(sx, terrainHeight(sx, pineZ, mission), pineZ);
+        if (p && p.x > -50 && p.x < W + 50)
+          drawPine(p.x, p.y, clamp(p.s * 11, 1.5, 34), mission.canyon);
+      }
+    }
+  }
+}
+
 function drawClouds(t) {
   for (let i = 0; i < 9; i++) {
     const z = flight.z + 500 + ((i * 733 + Math.floor(flight.z / 900) * 900) % 4200);
     const x = (hash(i * 17 + Math.floor(z / 900)) - 0.5) * 760;
-    const y = 268 + hash(i * 29) * 80;
+    const y = 292 + hash(i * 29) * 62;
     const p = project(x, y, z);
     if (!p) continue;
     const s = clamp(p.s * 105, 8, 125);
-    ctx.fillStyle = mission.storm ? 'rgba(52,66,74,.7)' : 'rgba(255,240,225,.52)';
+    ctx.fillStyle = mission.storm ? 'rgba(52,66,74,.62)' : 'rgba(255,240,225,.4)';
     for (const [dx, dy, r] of [[0, 0, 1], [-0.8, 0.16, 0.66], [0.8, 0.14, 0.72], [0.25, -0.3, 0.6]]) {
       ctx.beginPath();
       ctx.ellipse(p.x + dx * s + Math.sin(t * 0.2 + i) * 4, p.y + dy * s * 0.55, s * r, s * r * 0.46, 0, 0, 7);
@@ -363,6 +458,16 @@ function drawRings(t) {
     }
     ctx.restore();
     if (isNext && p.dz > 90) {
+      // beacon pillar so the next gate reads through haze and distance
+      const base = project(ring.x, 0, ring.z);
+      if (base) {
+        const bw = clamp(r * 0.32, 3, 30);
+        const grad = ctx.createLinearGradient(0, p.y, 0, base.y);
+        grad.addColorStop(0, ring.gold ? 'rgba(255,201,61,.34)' : 'rgba(63,224,255,.3)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(p.x - bw / 2, p.y, bw, Math.max(0, base.y - p.y));
+      }
       // dotted guide from the nose to the ring centre
       ctx.save(); ctx.setLineDash([3, 13]); ctx.strokeStyle = 'rgba(255,255,255,.55)';
       ctx.lineWidth = 3; ctx.beginPath();
@@ -378,8 +483,11 @@ function drawRunway(t) {
   const b = project(WORLD.runwayHalfWidth + 7, 0, z0);
   const c = project(WORLD.runwayHalfWidth + 7, 0, z1);
   const d = project(-WORLD.runwayHalfWidth - 7, 0, z1);
-  if (!a || !b) return;
-  if (c && d) {
+  if ((!a || !b) && c && d) {
+    // on the runway already: asphalt from the bottom corners to the far end
+    poly([{ x: -60, y: H + 20 }, { x: W + 60, y: H + 20 }, c, d], '#39424c');
+  } else if (!a || !b) return;
+  else if (c && d) {
     poly([a, b, c, d], '#39424c');
     poly([a, b, { x: b.x, y: b.y + 3 }, { x: a.x, y: a.y + 3 }], '#232a31');
   } else {
@@ -421,6 +529,16 @@ function drawRunway(t) {
     ctx.moveTo(p.x - clamp(p.s * 7, 4, 42), p.y - 2);
     ctx.lineTo(p.x + clamp(p.s * 7, 4, 42), p.y - 2); ctx.stroke();
   }
+  // PAPI: two white, two red when on the glidepath; all red = too low
+  for (let i = 0; i < 4; i++) {
+    const p = project(-(WORLD.runwayHalfWidth + 17 + i * 5), 0, z0 + 66);
+    if (!p || p.dz > 2200) continue;
+    const glide = flight.y / Math.max(40, z0 - flight.z);
+    ctx.fillStyle = glide > 0.055 + i * 0.012 ? '#ffffff' : '#ff4d4d';
+    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 9;
+    ctx.beginPath(); ctx.arc(p.x, p.y - 3, clamp(p.s * 1.7, 2, 8), 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
   const label = project(0, 0, z0 + 210);
   if (label && label.dz < 1100) {
     ctx.fillStyle = 'rgba(255,255,255,.9)';
@@ -431,7 +549,7 @@ function drawRunway(t) {
   // windsock showing the crosswind honestly
   const sock = project(-52, 0, z0 + 60);
   if (sock && sock.dz < 1800) {
-    const s = clamp(sock.s, 0.05, 2.2);
+    const s = clamp(sock.s, 0.05, 1.05);
     ctx.strokeStyle = '#e8e2d4'; ctx.lineWidth = 3 * s;
     ctx.beginPath(); ctx.moveTo(sock.x, sock.y); ctx.lineTo(sock.x, sock.y - 46 * s); ctx.stroke();
     const blow = mission.wind * 2.2;
@@ -451,7 +569,7 @@ function drawBirdsAndBalloon(t) {
     ctx.moveTo(bx - 15, by + flap); ctx.quadraticCurveTo(bx - 5, by - 5, bx, by);
     ctx.quadraticCurveTo(bx + 5, by - 5, bx + 15, by + flap); ctx.stroke();
   }
-  const p = project(-310, 215, flight.z + 1750);
+  const p = mission.storm ? null : project(-310, 215, flight.z + 1750);
   if (p) {
     const s = clamp(p.s * 60, 10, 74);
     const stripes = ['#d94f3d', '#f4c177', '#3a7ca5', '#f0e6d2', '#d94f3d'];
@@ -476,8 +594,8 @@ function drawPlane(t) {
   const cy = 492 - flight.pitch * 2.2 + Math.sin(t * 2.1) * 3;
   // ground shadow: the pilot's height cue
   const shadow = project(flight.x, 0, flight.z + 30);
-  if (shadow) {
-    ctx.fillStyle = 'rgba(8,24,20,.34)';
+  if (shadow && flight.y > 3) {
+    ctx.fillStyle = 'rgba(8,24,20,' + clamp(0.34 - flight.y * 0.0012, 0.12, 0.34) + ')';
     ctx.beginPath();
     ctx.ellipse(clamp(shadow.x, 90, W - 90), clamp(shadow.y, horizonY() + 16, H - 26),
       clamp(190 - flight.y * 0.45, 42, 180), clamp(30 - flight.y * 0.07, 8, 30), 0, 0, 7);
@@ -485,10 +603,15 @@ function drawPlane(t) {
   }
   // exhaust puffs
   exhaust.push({ x: cx + (Math.random() - 0.5) * 16, y: cy + 58, r: 5, a: 0.35 });
+  if (flight.state === 'rollout' && flight.speed > 12)
+    for (const wx of [-54, 54])
+      exhaust.push({ x: cx + wx + (Math.random() - 0.5) * 22, y: cy + 104,
+        r: 8, a: 0.4, dust: true });
   exhaust = exhaust.filter((p) => p.a > 0.02).slice(-26);
   for (const p of exhaust) { p.y += 2.6; p.r += 1.1; p.a *= 0.9; }
   for (const p of exhaust) {
-    ctx.fillStyle = 'rgba(240,244,248,' + p.a + ')';
+    ctx.fillStyle = p.dust ? 'rgba(196,164,120,' + p.a + ')'
+      : 'rgba(240,244,248,' + p.a + ')';
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
   }
 
@@ -581,9 +704,12 @@ function drawCockpit(t) {
   ctx.restore();
   // pillars and glareshield
   ctx.fillStyle = '#1d2b38';
-  poly([{ x: 0, y: 0 }, { x: 150, y: 0 }, { x: 300, y: H }, { x: 0, y: H }], '#1d2b38');
-  poly([{ x: W, y: 0 }, { x: W - 150, y: 0 }, { x: W - 300, y: H }, { x: W, y: H }], '#1d2b38');
-  ctx.fillRect(0, 0, W, 44);
+  poly([{ x: 0, y: 0 }, { x: 78, y: 0 }, { x: 176, y: H }, { x: 0, y: H }], '#1d2b38');
+  poly([{ x: W, y: 0 }, { x: W - 78, y: 0 }, { x: W - 176, y: H }, { x: W, y: H }], '#1d2b38');
+  ctx.fillStyle = 'rgba(120,200,240,.35)';
+  ctx.fillRect(78, 0, 4, H); ctx.fillRect(W - 82, 0, 4, H);
+  ctx.fillStyle = '#1d2b38';
+  ctx.fillRect(0, 0, W, 30);
   const dash = ctx.createLinearGradient(0, 520, 0, H);
   dash.addColorStop(0, '#2c3e4e'); dash.addColorStop(1, '#141f29');
   ctx.fillStyle = dash;
@@ -591,7 +717,7 @@ function drawCockpit(t) {
   ctx.moveTo(210, H); ctx.lineTo(300, 540); ctx.quadraticCurveTo(W / 2, 492, W - 300, 540);
   ctx.lineTo(W - 210, H); ctx.closePath(); ctx.fill();
   // lit gauges: horizon, speed, altitude, compass, fuel
-  gauge(430, 622, 56, 'HORIZON', (c) => {
+  gauge(430, 598, 54, 'HORIZON', (c) => {
     c.save(); c.beginPath(); c.arc(0, 0, 46, 0, 7); c.clip();
     c.rotate(-flight.roll * Math.PI / 180);
     c.fillStyle = '#4a90c4'; c.fillRect(-52, -52 + flight.pitch * 1.6, 104, 52);
@@ -602,22 +728,30 @@ function drawCockpit(t) {
     c.strokeStyle = '#ffc93d'; c.lineWidth = 4;
     c.beginPath(); c.moveTo(-26, 0); c.lineTo(-8, 0); c.lineTo(0, 7); c.lineTo(8, 0); c.lineTo(26, 0); c.stroke();
   });
-  dialGauge(580, 622, 52, 'KNOTS', flight.speed, 200);
-  dialGauge(710, 622, 52, 'ALT ×10', flight.y / 10, 34);
-  dialGauge(838, 622, 52, 'HEADING', flight.heading / 10, 36);
+  dialGauge(580, 598, 50, 'KNOTS', flight.speed, 200);
+  dialGauge(710, 598, 50, 'ALT ×10', flight.y / 10, 34);
+  dialGauge(838, 598, 50, 'HEADING', flight.heading / 10, 36);
   // yoke
-  ctx.save(); ctx.translate(W / 2, 706); ctx.rotate(flight.roll * Math.PI / 180 * 0.7);
-  ctx.strokeStyle = '#0f171f'; ctx.lineWidth = 17; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-92, -34); ctx.quadraticCurveTo(0, 22, 92, -34); ctx.stroke();
-  ctx.fillStyle = '#ffc93d'; ctx.beginPath(); ctx.arc(0, -2, 13, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(W / 2, 640); ctx.rotate(flight.roll * Math.PI / 180 * 0.7);
+  ctx.strokeStyle = '#51697f'; ctx.lineWidth = 19; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, 34); ctx.lineTo(0, -6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-104, -44); ctx.quadraticCurveTo(0, 16, 104, -44); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,233,176,.75)'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(-104, -50); ctx.quadraticCurveTo(0, 9, 104, -50); ctx.stroke();
+  ctx.fillStyle = '#6d8aa5';
+  ctx.beginPath(); ctx.ellipse(-104, -44, 15, 24, 0.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(104, -44, 15, 24, -0.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffc93d'; ctx.beginPath(); ctx.arc(0, -8, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = '#22384a'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
+  ctx.fillText('✈', 0, -3);
   ctx.restore();
   // throttle quadrant with a red knob
-  ctx.fillStyle = '#141f29'; ctx.fillRect(316, 566, 34, 128);
-  ctx.fillStyle = '#3fe0ff'; ctx.fillRect(328, 578, 10, 104);
+  ctx.fillStyle = '#141f29'; ctx.fillRect(316, 544, 34, 118);
+  ctx.fillStyle = '#3fe0ff'; ctx.fillRect(328, 556, 10, 94);
   ctx.fillStyle = '#d94f3d';
-  ctx.beginPath(); ctx.arc(333, 682 - flight.throttle * 104, 15, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(333, 650 - flight.throttle * 94, 15, 0, 7); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
-  ctx.fillText('THR', 333, 558);
+  ctx.fillText('THR', 333, 536);
 }
 function gauge(x, y, r, label, draw) {
   ctx.save(); ctx.translate(x, y);
@@ -645,6 +779,29 @@ function dialGauge(x, y, r, label, value, max) {
   });
 }
 
+// Touch / mouse buttons, always drawn while flying so the controls are
+// discoverable without a keyboard: hold THR, tap GEAR / FLAPS / CAM.
+const TOUCH_BUTTONS = [
+  { id: 'thrDown', label: 'THR −', x: 338, y: H - 50, w: 84, h: 40 },
+  { id: 'thrUp', label: 'THR +', x: 430, y: H - 50, w: 84, h: 40 },
+  { id: 'gear', label: 'GEAR', x: 522, y: H - 50, w: 84, h: 40 },
+  { id: 'flaps', label: 'FLAPS', x: 614, y: H - 50, w: 84, h: 40 },
+  { id: 'brake', label: 'BRAKE', x: 706, y: H - 50, w: 84, h: 40 },
+  { id: 'cam', label: 'CAM', x: 798, y: H - 50, w: 72, h: 40 },
+  { id: 'pause', label: '❚❚', x: 878, y: H - 50, w: 56, h: 40 },
+];
+function drawTouchButtons() {
+  for (const b of TOUCH_BUTTONS) {
+    const active = (b.id === 'gear' && flight.gear) || (b.id === 'flaps' && flight.flaps) ||
+      (b.id === 'thrUp' && touchThrottle > 0) || (b.id === 'thrDown' && touchThrottle < 0) ||
+      (b.id === 'brake' && touchBrake);
+    panel(b.x, b.y, b.w, b.h, active ? 0.88 : 0.55);
+    ctx.fillStyle = active ? '#8dffb0' : '#dff4ff';
+    ctx.font = 'bold 17px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + 27);
+  }
+}
+
 // ---------- HUD ----------
 function panel(x, y, w, h, alpha = 0.62) {
   ctx.fillStyle = 'rgba(10,24,38,' + alpha + ')';
@@ -659,7 +816,7 @@ function drawHUD(t) {
   const tapeBase = Math.round(flight.heading / 15) * 15;
   for (let d = -60; d <= 60; d += 15) {
     const heading = ((tapeBase + d) % 360 + 360) % 360;
-    const x = W / 2 + (d - (flight.heading - tapeBase)) * 3.4;
+    const x = W / 2 + (d - (flight.heading - tapeBase)) * 3.05;
     ctx.fillRect(x, 48, 2, 9);
     ctx.fillText(heading % 45 === 0 ? headingLabel(heading) : String(heading).padStart(3, '0'), x, 42);
   }
@@ -675,7 +832,9 @@ function drawHUD(t) {
   ctx.fillStyle = '#ffe9b0'; ctx.font = 'bold 19px system-ui'; ctx.textAlign = 'left';
   ctx.fillText(mission.name.toUpperCase(), 42, 114);
   ctx.fillStyle = '#dff4ff'; ctx.font = '17px system-ui';
-  const ringText = flight.nextRing < course.rings.length
+  const ringText = flight.state === 'rollout'
+    ? 'Rolling out · brake with Space'
+    : flight.nextRing < course.rings.length
     ? 'Ring ' + (flight.nextRing + 1) + ' of ' + course.rings.length +
       ' · ' + Math.max(0, Math.round(course.rings[flight.nextRing].z - flight.z)) + ' m'
     : 'Runway ' + Math.max(0, Math.round(course.runwayZ - flight.z)) + ' m · gear G · flaps F';
@@ -711,6 +870,22 @@ function drawHUD(t) {
     ctx.fillStyle = '#ffb04d'; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center';
     ctx.fillText('LOW FUEL — Skyhaven or the meadow, decide now', W / 2, 292);
   }
+  drawTouchButtons();
+  // course progress: ring dots and the runway flag along the bottom
+  const progY = 96, progX = 420, progW = 440;
+  ctx.strokeStyle = 'rgba(190,230,255,.45)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(progX, progY); ctx.lineTo(progX + progW, progY); ctx.stroke();
+  course.rings.forEach((ring, i) => {
+    const x = progX + progW * ring.z / (course.runwayZ + course.runwayLength);
+    ctx.fillStyle = ring.passed ? '#57e389' : ring.missed ? '#8a4a44'
+      : i === flight.nextRing ? '#ffc93d' : '#3fe0ff';
+    ctx.beginPath(); ctx.arc(x, progY, i === flight.nextRing ? 7 : 5, 0, 7); ctx.fill();
+  });
+  ctx.fillStyle = '#fff7e0'; ctx.font = '15px system-ui'; ctx.textAlign = 'center';
+  ctx.fillText('⚑', progX + progW + 16, progY + 5);
+  const px = progX + progW * clamp(flight.z / (course.runwayZ + course.runwayLength), 0, 1);
+  ctx.fillStyle = '#fff'; ctx.font = '16px system-ui';
+  ctx.fillText('✈', px, progY - 10);
   if (paused) {
     ctx.fillStyle = 'rgba(8,18,30,.55)'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 52px system-ui'; ctx.textAlign = 'center';
@@ -843,18 +1018,36 @@ function drawRain(t) {
 
 function drawWorld(t) {
   ctx.save();
+  if (screen === 'flying') {
+    ctx.translate(W / 2, horizonY());
+    ctx.rotate(-flight.roll * Math.PI / 180 * 0.38);
+    ctx.translate(-W / 2, -horizonY());
+  }
   if (flight.shake > 0.02)
     ctx.translate((Math.random() - 0.5) * flight.shake * 15, (Math.random() - 0.5) * flight.shake * 11);
   drawSky(t);
   drawGround();
+  drawTerrainWalls();
+  drawTreesAndHouses();
   drawRunway(t);
   drawRings(t);
   drawClouds(t);
   drawBirdsAndBalloon(t);
-  if (camera === 'cockpit' && screen === 'flying') drawCockpit(t);
-  else drawPlane(t);
+  if (!(camera === 'cockpit' && screen === 'flying')) drawPlane(t);
+  if (screen === 'flying' && flight.speed > 132) {
+    ctx.strokeStyle = 'rgba(240,248,255,.4)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    for (let i = 0; i < 14; i++) {
+      const a = hash(i * 7 + Math.floor(t * 9)) * Math.PI * 2;
+      const r0 = 330 + hash(i * 13 + Math.floor(t * 9)) * 260;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + Math.cos(a) * r0, H / 2 + Math.sin(a) * r0 * 0.62);
+      ctx.lineTo(W / 2 + Math.cos(a) * (r0 + 52), H / 2 + Math.sin(a) * (r0 + 52) * 0.62);
+      ctx.stroke();
+    }
+  }
   drawRain(t);
   ctx.restore();
+  if (camera === 'cockpit' && screen === 'flying') drawCockpit(t);
 }
 
 function frame(now) {
@@ -867,7 +1060,8 @@ function frame(now) {
       lastRings = flight.ringsHit;
       chime(880, 0.18); setTimeout(() => chime(1318, 0.26), 90);
     }
-    if (flight.state !== 'flying' && lastState === 'flying') {
+    if (['landed', 'crashed', 'ditched'].includes(flight.state) &&
+        ['flying', 'rollout'].includes(lastState)) {
       chime(flight.state === 'landed' ? 660 : 140, 0.5, 0.09);
       if (flight.score > best) {
         best = flight.score;
@@ -877,10 +1071,15 @@ function frame(now) {
       setTimeout(() => { if (screen === 'flying' && token === endToken) screen = 'ended'; }, 900);
     }
     lastState = flight.state;
-    if (engineOsc && !muted) {
-      engineOsc.frequency.value = 52 + flight.throttle * 88 + flight.speed * 0.22;
-      engineGain.gain.value = 0.008 + flight.throttle * 0.02;
-    }
+  }
+  if (engineOsc && engineGain) {
+    const running = screen === 'flying' && !paused && !muted &&
+      (flight.state === 'flying' || flight.state === 'rollout');
+    engineOsc.frequency.value = 52 + flight.throttle * 88 + flight.speed * 0.22;
+    const target = running ? 0.008 + flight.throttle * 0.02 : 0;
+    if (engineGain.gain.setTargetAtTime)
+      engineGain.gain.setTargetAtTime(target, audio.currentTime, 0.08);
+    else engineGain.gain.value = target;
   }
   if (screen === 'title') drawTitle(t);
   else if (screen === 'ended') drawEnded(t);

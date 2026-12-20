@@ -67,7 +67,8 @@ export function newFlight(mission) {
     fuel: mission.fuel, hull: 100,
     score: 0, ringsHit: 0, ringsMissed: 0, nextRing: 0,
     gear: false, flaps: false, time: 0,
-    state: 'flying',                   // flying | landed | crashed | ditched
+    state: 'flying',                   // flying | rollout | landed | crashed | ditched
+    rolloutT: 0, landingReason: '',
     message: '', messageUntil: 0, shake: 0, stall: false,
   };
 }
@@ -76,6 +77,32 @@ export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // One physics step. input: {pitch:-1..1, roll:-1..1, throttleDelta, brake}
 export function stepFlight(f, mission, course, input, dt) {
+  if (f.state === 'rollout') {
+    // Touchdown is not the end: the courier rolls out down Skyhaven,
+    // brakes bite, the nose settles, and only then does the panel come.
+    f.time += dt; f.rolloutT += dt;
+    f.throttle = Math.max(0, f.throttle - dt * 1.6);
+    const decel = (input.brake ? 34 : 15) + f.speed * 0.06;
+    f.speed = Math.max(0, f.speed - decel * dt);
+    const headingRad = (f.heading > 180 ? f.heading - 360 : f.heading) * Math.PI / 180;
+    const mps = f.speed * 0.514;
+    f.z += Math.cos(headingRad) * mps * dt;
+    f.x = clamp(f.x + Math.sin(headingRad) * mps * dt, -WORLD.runwayHalfWidth, WORLD.runwayHalfWidth);
+    f.y = 0; f.vy = 0;
+    f.pitch *= Math.pow(0.08, dt); f.roll *= Math.pow(0.08, dt);
+    if (f.z > course.runwayZ + course.runwayLength + 30) {
+      // Ran out of Skyhaven: the mail survives, the landing bonus does not.
+      f.state = 'ditched';
+      f.score = Math.max(0, f.score - (f.landingBonus || 0));
+      f.message = 'Rolled off the end of Skyhaven into the rough. Brake earlier next time.';
+      return f;
+    }
+    f.fuel = Math.max(0, f.fuel - dt * 0.05);
+    if (f.speed < 7 || f.rolloutT > 6) {
+      f.state = 'landed'; f.message = f.landingReason || f.message;
+    }
+    return f;
+  }
   if (f.state !== 'flying') return f;
   f.time += dt;
   f.throttle = clamp(f.throttle + (input.throttleDelta || 0) * dt * 0.55, 0, 1);
@@ -113,7 +140,7 @@ export function stepFlight(f, mission, course, input, dt) {
   f.y += f.vy * dt;
 
   // Fuel: full throttle drinks, idle sips. Empty tanks glide, then ditch.
-  f.fuel = Math.max(0, f.fuel - dt * (0.16 + f.throttle * 0.52));
+  f.fuel = Math.max(0, f.fuel - dt * (0.2 + f.throttle * 0.62));
   if (f.fuel <= 0) f.throttle = Math.max(0, f.throttle - dt * 0.8);
 
   // Rings: judged the moment the nose crosses the ring plane.
@@ -147,11 +174,14 @@ export function stepFlight(f, mission, course, input, dt) {
   // The runway: crossing its threshold low, slow, centred, gear down.
   if (f.z >= course.runwayZ && f.z <= course.runwayZ + course.runwayLength && f.y <= 6) {
     const verdict = judgeLanding(f);
-    f.state = verdict.state; f.message = verdict.reason;
+    f.state = verdict.state === 'landed' ? 'rollout' : verdict.state;
+    f.landingReason = verdict.reason;
+    f.message = verdict.state === 'landed' ? 'TOUCHDOWN — ROLLING OUT · BRAKE!' : verdict.reason;
+    f.messageUntil = f.time + 3;
     if (verdict.state === 'landed') {
       f.score += verdict.bonus + Math.round(f.fuel) * 4 + Math.round(f.hull) * 2 +
         Math.max(0, Math.round((mission.par - f.time) * 6));
-      f.y = 0; f.vy = 0;
+      f.y = 0; f.vy = 0; f.rolloutT = 0; f.landingBonus = verdict.bonus;
     }
   } else if (f.y <= 0) {
     f.y = 0;
@@ -159,8 +189,11 @@ export function stepFlight(f, mission, course, input, dt) {
       Math.abs(f.x) <= WORLD.runwayHalfWidth;
     if (onRunway && f.gear && f.speed <= WORLD.touchdownMaxSpeed) {
       const verdict = judgeLanding(f);
-      f.state = verdict.state; f.message = verdict.reason;
-      if (verdict.state === 'landed') f.score += verdict.bonus + Math.round(f.fuel) * 4;
+      f.state = verdict.state === 'landed' ? 'rollout' : verdict.state;
+      f.landingReason = verdict.reason;
+      f.message = verdict.state === 'landed' ? 'TOUCHDOWN — ROLLING OUT · BRAKE!' : verdict.reason;
+      f.messageUntil = f.time + 3;
+      if (verdict.state === 'landed') { f.score += verdict.bonus + Math.round(f.fuel) * 4; f.rolloutT = 0; f.landingBonus = verdict.bonus; }
     } else if (f.z < course.runwayZ - 40 && Math.abs(f.x) < 60 && f.gear && f.speed < 70 && f.vy > -6) {
       f.state = 'ditched'; f.message = 'Put down in the meadow short of Skyhaven. Mail intact, pride dented.';
     } else {
